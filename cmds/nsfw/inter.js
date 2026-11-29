@@ -1,5 +1,6 @@
-import db from "#db"
 import fetch from 'node-fetch';
+import fs from 'fs';
+import db from '#db';
 
 const captions = {      
   anal: (from, to) => from === to ? 'se la metió en el ano.' : 'se la metió en el ano a',
@@ -21,7 +22,19 @@ const captions = {
   cumshot: (from, to) => from === to ? 'se la metió a alguien y ahora viene el regalo' : 'le dio un regalo sorpresa a',
   handjob: (from, to) => from === to ? 'le da una paja a alguien con cariño' : 'le está haciendo una paja a',
   lickass: (from, to) => from === to ? 'saborea un culo sin detenerse' : 'le está lamiendo el culo a',
-  lickdick: (from, to) => from === to ? 'chupa con ganas un pene' : 'se la mete todo en la boca para'
+  lickdick: (from, to) => from === to ? 'chupa con ganas un pene' : 'se la mete todo en la boca para',
+  fingering: (from, to) => from === to ? 'se está metiendo los dedos' : 'le está metiendo los dedos a',
+  creampie: (from, to) => from === to ? 'terminó dentro sin avisar...' : 'terminó dentro de',
+  facesitting: (from, to) => from === to ? 'está sentándose en una cara' : 'se sentó en la cara de',
+  deepthroat: (from, to) => from === to ? 'se la traga hasta el fondo' : 'le está haciendo una garganta profunda a',
+  thighjob: (from, to) => from === to ? 'está frotando entre los muslos' : 'le está haciendo una entre piernas a',
+  bondage: (from, to) => from === to ? 'está atado y sin escapatoria...' : 'ató bien amarrado a',
+  pegging: (from, to) => from === to ? 'está recibiendo lo que no esperaba' : 'le está dando por detrás a',
+  futanari: (from, to) => from === to ? 'tiene lo mejor de los dos mundos' : 'le demostró lo que tiene a',
+  yaoi: (from, to) => from === to ? 'está disfrutando de un momento muy intenso' : 'se lo pasó genial con',
+  bukkake: (from, to) => from === to ? 'terminó solo... de una forma muy especial' : 'invitó a sus amigos a acabar encima de',
+  orgy: (from, to) => from === to ? 'está en una orgía' : 'organizó una orgía con',
+  squirting: (from, to) => from === to ? 'llegó al límite y se vino con todo' : 'la llevó al límite hasta que se vino con todo'
 };
 
 const symbols = ['(⁠◠⁠‿⁠◕⁠)', '˃͈◡˂͈', '૮(˶ᵔᵕᵔ˶)ა', '(づ｡◕‿‿◕｡)づ', '(✿◡‿◡)', '(꒪⌓꒪)', '(✿✪‿✪｡)', '(*≧ω≦)', '(✧ω◕)', '˃ 𖥦 ˂', '(⌒‿⌒)', '(¬‿¬)', '(✧ω✧)',  '✿(◕ ‿◕)✿',  'ʕ•́ᴥ•̀ʔっ', '(ㅇㅅㅇ❀)',  '(∩︵∩)',  '(✪ω✪)',  '(✯◕‿◕✯)', '(•̀ᴗ•́)و ̑̑'];
@@ -30,86 +43,65 @@ function getRandomSymbol() {
   return symbols[Math.floor(Math.random() * symbols.length)];
 }
 
-const commandAliases = {
+const alias = {
   anal: ['anal','violar'],
-  cum: ['cum', 'eyacular'],
+  cum: ['cum'],
   undress: ['undress','encuerar'],
   fuck: ['fuck','coger'],
   spank: ['spank','nalgada'],
-  lickpussy: ['lickpussy', 'lameruncoño'],
+  lickpussy: ['lickpussy'],
   fap: ['fap','paja'],
   grope: ['grope'],
   sixnine: ['sixnine','69'],
-  suckboobs: ['suckboobs', 'chupartetas'],
+  suckboobs: ['suckboobs'],
   grabboobs: ['grabboobs'],
-  blowjob: ['blowjob','mamar','bj'],
-  boobjob: ['boobjob', 'rusa'],
+  blowjob: ['blowjob','mamada','bj'],
+  boobjob: ['boobjob'],
   yuri: ['yuri','tijeras'],
   footjob: ['footjob'],
   cummouth: ['cummouth'],
   cumshot: ['cumshot'],
   handjob: ['handjob'],
-  lickass: ['lickass', 'lamercullo'],
-  lickdick: ['lickdick', 'lamerpolla']
+  lickass: ['lickass'],
+  lickdick: ['lickdick'],
+  fingering: ['fingering'],
+  creampie: ['creampie'],
+  facesitting: ['facesitting'],
+  deepthroat: ['deepthroat'],
+  thighjob: ['thighjob'],
+  bondage: ['bondage'],
+  pegging: ['pegging'],
+  futanari: ['futanari', 'futa'],
+  yaoi: ['yaoi'],
+  bukkake: ['bukkake'],
+  orgy: ['orgy', 'orgia'],
+  squirting: ['squirt', 'squirting']
 };
 
-function resolveCommand(cmd) {
-  for (const [base, aliases] of Object.entries(commandAliases)) {
-    if (aliases.includes(cmd)) return base;
-  }
-  return cmd;
-}
-
 export default {
-  command: [
-    'anal','lameruncoño','chupartetas','rusa','violar','cum','eyacular','undress','encuerar',
-    'fuck','coger','spank','nalgada','lickpussy','fap','paja','grope','sixnine','69',
-    'lamerpolla','lamercullo','suckboobs','grabboobs','blowjob','mamar','bj','boobjob','yuri',
-    'tijeras','footjob','cummouth','cumshot','handjob','lickass','lickdick'
-  ],
+  command: ['anal','violar','cum','undress','encuerar','fuck','coger','spank','nalgada','lickpussy','fap','paja','grope','sixnine','69','suckboobs','grabboobs','blowjob','mamada','bj','boobjob','yuri','tijeras','footjob','cummouth','cumshot','handjob','lickass','lickdick','fingering','creampie','facesitting','deepthroat','thighjob','bondage','pegging','futanari','futa','yaoi','bukkake','orgy','orgia','squirt','squirting'],
   category: 'nsfw',
-  run: async ({ msg, sock, args, command, text, usedPrefix: prefix }) => {
-    const chat = await db.getChat(msg.chat);
-    if (!chat.nsfw) return msg.reply(mess.nsfw);
-
-    const baseCommand = resolveCommand(command);
-    if (!captions[baseCommand]) return;
-
-    let who;
-    const texto = msg.mentionedJid;
-    if (msg.isGroup) {
-      who = texto.length > 0 ? texto[0] : msg.quoted ? msg.quoted.sender : msg.sender;
-    } else {
-      who = msg.quoted ? msg.quoted.sender : msg.sender;
-    }
-
-    const user = await db.getUser(who);
-    const fromName = msg.pushName || 'Alguien';
-    const toName = user.name || 'alguien';
-
-    const captionText = captions[baseCommand](fromName, toName);
-    const caption =
-      who !== msg.sender
-        ? `@${msg.sender.split('@')[0]} ${captionText} @${who.split('@')[0]} ${getRandomSymbol()}.`
-        : `${fromName} ${captionText} ${getRandomSymbol()}.`;
-
+  description: 'Comandos de reacciones NSFW entre usuarios.',
+  run: async ({ msg, sock, usedPrefix, command }) => {
+    const chat = db.getChat(msg.chat);
+    if (!chat.nsfw) return msg.reply(`ꕥ El contenido *NSFW* está desactivado en este grupo.\n\nUn *administrador* puede activarlo con el comando:\n» *${usedPrefix}nsfw on*`);
+    const currentCommand = Object.keys(alias).find(key => alias[key].includes(command)) || command;
+    if (!captions[currentCommand]) return;
+    const who = msg.mentionedJid?.[0] || msg.quoted?.sender || msg.sender;
+    const from = db.getUser(msg.sender);
+    const fromName = from?.name || '@'+msg.sender.split('@')[0];    
+    const to = db.getUser(who);
+    const toName = to?.name || '@'+who.split('@')[0];
+    const captionText = captions[currentCommand](fromName, toName);
+    const caption = who !== msg.sender ? `\`${fromName}\` ${captionText} \`${toName}.\` ${getRandomSymbol()}.` : `\`${fromName}\` ${captionText} ${getRandomSymbol()}.`;
     try {
-      const response = await fetch(`${api.url}/nsfw/interaction?inter=${baseCommand}&key=${api.key}`);
-      const json = await response.json();
-      const { result } = json;
-
-      await sock.sendMessage(
-        msg.chat,
-        {
-          video: { url: result },
-          gifPlayback: true,
-          caption,
-          mentions: [who, msg.sender]
-        },
-        { quoted: msg }
-      );
+      const shares = './lib/shares.json'
+      const sharesData = JSON.parse(fs.readFileSync(shares))
+      const videos = sharesData.nsfw[currentCommand]
+      const randomVideo = videos[Math.floor(Math.random() * videos.length)];
+      await sock.sendMessage(msg.chat, { video: { url: randomVideo }, gifPlayback: true, caption, mentions: [who, msg.sender] }, { quoted: msg });
     } catch (e) {
-      await msg.reply(msgglobal);
+      await msg.reply(`> An unexpected error occurred while executing command *${usedPrefix + command}*. Please try again or contact support if the issue persists.\n> [Error: *${e.message}*]`);
     }
   }
 };
