@@ -42,7 +42,7 @@ global.APIs = {
   delirius: { url: "https://api.delirius.online", key: null },
   zenzxz: { url: "https://api.zenzxz.my.id", key: null },
   siputzx: { url: "https://app.siputzx.my.id", key: null },
-  evogb: { url: "https://api.evogb.org", key: null }
+  evogb: { url: "https://api.evogb.org", key: 'Ale1206-art' }
 };
 
 global.msgglobal = '✿⸝꙳.˖ Ocurrió un problema, contacte al creador';
