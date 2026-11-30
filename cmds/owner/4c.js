@@ -103,7 +103,7 @@ async function toMP4(buffer) {
 
 export default {
   command: ['4c'],
-  isInv: true,
+  isOwner: true,
   description: 'Envía texto, imagen (png) o video (mp4) al canal.',
   category: 'downloader',
   run: async ({ sock, msg, args, usedPrefix, command }) => {
