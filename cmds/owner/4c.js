@@ -8,6 +8,8 @@ const CHANNEL_JID = '120363324350463849@newsletter'
 const TMP_DIR = './tmp'
 const MAX_BYTES = 64 * 1024 * 1024
 const SEND_TIMEOUT = 45000
+const ROLE_TIMEOUT = 10000
+const ADMIN_ROLES = new Set(['OWNER', 'ADMIN'])
 
 try {
   const ffmpegInstaller = await import('@ffmpeg-installer/ffmpeg')
@@ -29,7 +31,6 @@ function withTimeout(promise, ms) {
 
 const numOf = s => s?.user?.id?.split(':')[0]?.split('@')[0] || '?'
 
-// Madre (o el socket que ejecuta) primero, luego todos los subbots sin repetir
 function getSockets(current) {
   const list = [current, ...(global.conns || []).map(c => c?.sock || c)]
   const seen = new Set()
@@ -39,6 +40,15 @@ function getSockets(current) {
     seen.add(id)
     return true
   })
+}
+
+async function getRole(s) {
+  try {
+    const meta = await withTimeout(s.newsletterMetadata('jid', CHANNEL_JID), ROLE_TIMEOUT)
+    return String(meta?.viewer_metadata?.role || '').toUpperCase() || null
+  } catch {
+    return null
+  }
 }
 
 function getKind(m) {
@@ -59,7 +69,6 @@ async function toPNG(buffer) {
   }
 }
 
-// H.264 baseline + AAC + yuv420p + faststart: el formato más compatible de WhatsApp
 async function toMP4(buffer) {
   await fs.promises.mkdir(TMP_DIR, { recursive: true })
   const id = uid()
@@ -95,7 +104,7 @@ async function toMP4(buffer) {
 export default {
   command: ['4c'],
   isInv: true,
-  description: 'Envía texto, imagen (png) o video (mp4) al canal desde cualquier socket.',
+  description: 'Envía texto, imagen (png) o video (mp4) al canal.',
   category: 'downloader',
   run: async ({ sock, msg, args, usedPrefix, command }) => {
     const options = msg.chat.endsWith('@newsletter') ? undefined : { quoted: msg }
@@ -130,9 +139,18 @@ export default {
       }
 
       const sockets = getSockets(sock)
+      const roles = await Promise.all(sockets.map(getRole))
+      const admins = sockets.filter((_, i) => ADMIN_ROLES.has(roles[i]))
+      const unknown = sockets.filter((_, i) => !roles[i])
+      const candidates = [...admins, ...unknown]
+
+      if (!candidates.length) {
+        return reply(`> El socket no es admin del canal.`)
+      }
+
       const failed = []
       let sentBy = null
-      for (const s of sockets) {
+      for (const s of candidates) {
         try {
           await withTimeout(s.sendMessage(CHANNEL_JID, payloadBuilder()), SEND_TIMEOUT)
           sentBy = s
@@ -143,10 +161,13 @@ export default {
       }
 
       if (!sentBy) {
-        return reply(`> No se pudo enviar al canal`)
+        return reply(`> No se pudo enviar al canal.\n${failed.slice(0, 5).join('\n')}`)
       }
-      const extra = failed.length ? `Falló` : ''
-      await reply(`☘︎Enviado al canal☂︎`)
+
+      const verified = ADMIN_ROLES.has(roles[sockets.indexOf(sentBy)])
+      await reply(verified
+        ? `☘︎Enviado al canal☂︎`
+        : `☘︎Enviado al canal☂︎`)
       await sock.sendMessage(msg.chat, { react: { text: '', key: msg.key } })
     } catch (e) {
       await reply(`> Error en *${usedPrefix + command}*: ${e.message}`)
