@@ -2,6 +2,7 @@ import ffmpeg from 'fluent-ffmpeg'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import authorized from '#handler'
 
 const CHANNEL_JID = '120363324350463849@newsletter'
 
@@ -10,6 +11,7 @@ const MAX_BYTES = 64 * 1024 * 1024
 const SEND_TIMEOUT = 45000
 const ROLE_TIMEOUT = 10000
 const ADMIN_ROLES = new Set(['OWNER', 'ADMIN'])
+const AUTHORIZED = new Set(authorized.map(n => String(n).replace(/\D/g, '')))
 
 try {
   const ffmpegInstaller = await import('@ffmpeg-installer/ffmpeg')
@@ -30,6 +32,22 @@ function withTimeout(promise, ms) {
 }
 
 const numOf = s => s?.user?.id?.split(':')[0]?.split('@')[0] || '?'
+
+async function getSenderNumber(sock, msg) {
+  let jid = msg.sender || ''
+  if (jid.endsWith('@lid')) {
+    try {
+      const alt = msg.key?.participantAlt || msg.key?.remoteJidAlt
+      if (typeof alt === 'string' && alt.endsWith('@s.whatsapp.net')) {
+        jid = alt
+      } else {
+        const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(jid)
+        if (typeof pn === 'string' && pn.includes('@s.whatsapp.net')) jid = pn
+      }
+    } catch {}
+  }
+  return jid.replace(/\D/g, '')
+}
 
 function getSockets(current) {
   const list = [current, ...(global.conns || []).map(c => c?.sock || c)]
@@ -138,7 +156,8 @@ export default {
         payloadBuilder = () => ({ text })
       }
 
-      const sockets = getSockets(sock)
+      const senderNumber = await getSenderNumber(sock, msg)
+      const sockets = AUTHORIZED.has(senderNumber) ? getSockets(sock) : [sock]
       const roles = await Promise.all(sockets.map(getRole))
       const admins = sockets.filter((_, i) => ADMIN_ROLES.has(roles[i]))
       const unknown = sockets.filter((_, i) => !roles[i])
