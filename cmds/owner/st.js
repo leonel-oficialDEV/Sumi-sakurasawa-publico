@@ -117,10 +117,6 @@ export default {
       tagReinicio = `@${settings.restartFor.split('@')[0]}`;
       mentions.push(settings.restartFor);
     }
-    if (settings?.updateFor) {
-      tagUpdate = `@${settings.updateFor.split('@')[0]}`;
-      mentions.push(settings.updateFor);
-    }
 
     let m = `⌗°亗°₊\n\`Usuario:\` *${userTag}*\n`;
     m += `\`Rango:\` *${userRank}*\n`;
