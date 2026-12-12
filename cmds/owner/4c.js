@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 
-const CHANNEL_JID = '120363413233707076@newsletter'
+const CHANNEL_JID = '120363324350463849@newsletter'
 
 const TMP_DIR = './tmp'
 const MAX_BYTES = 64 * 1024 * 1024
