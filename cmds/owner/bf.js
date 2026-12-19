@@ -1,3 +1,7 @@
+import fs from 'fs';
+import path from 'path';
+import { getBinaryNodeChild, S_WHATSAPP_NET, QueryIds } from 'baileys';
+
 const cleanNumber = (jid) => String(jid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const randomDelay = (min = 500, max = 50000) => Math.floor(Math.random() * (max - min + 1)) + min;
@@ -67,6 +71,121 @@ function buildQueuesStatusText(header) {
   return statusText.trim();
 }
 
+const FOLLOWS_PATH = path.join(process.cwd(), 'storage', 'bf-seguidos.json');
+const MAX_STORED_CHANNELS = 100;
+
+function loadFollows() {
+  try {
+    const data = JSON.parse(fs.readFileSync(FOLLOWS_PATH, 'utf8'));
+    return data && typeof data === 'object' ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveFollows(store) {
+  try {
+    fs.mkdirSync(path.dirname(FOLLOWS_PATH), { recursive: true });
+    const keys = Object.keys(store);
+    if (keys.length > MAX_STORED_CHANNELS) {
+      for (const k of keys.slice(0, keys.length - MAX_STORED_CHANNELS)) delete store[k];
+    }
+    fs.writeFileSync(FOLLOWS_PATH, JSON.stringify(store));
+  } catch (e) {
+    console.error(`[BF] No se pudo guardar el registro de seguidores: ${e.message}`);
+  }
+}
+
+function rememberFollow(channelJid, num) {
+  const store = loadFollows();
+  const set = new Set(store[channelJid] || []);
+  set.add(num);
+  delete store[channelJid];
+  store[channelJid] = [...set];
+  saveFollows(store);
+}
+
+async function mexRaw(sock, queryId, variables) {
+  const result = await sock.query({
+    tag: 'iq',
+    attrs: { id: sock.generateMessageTag(), type: 'get', to: S_WHATSAPP_NET, xmlns: 'w:mex' },
+    content: [
+      {
+        tag: 'query',
+        attrs: { query_id: queryId },
+        content: Buffer.from(JSON.stringify({ variables }), 'utf-8'),
+      },
+    ],
+  });
+  const content = getBinaryNodeChild(result, 'result')?.content;
+  if (!content) return null;
+  return Buffer.isBuffer(content) ? content : Buffer.from(content);
+}
+
+const metaVariables = (type, key) => ({
+  fetch_creation_time: true,
+  fetch_full_image: true,
+  fetch_viewer_metadata: true,
+  input: { key, type },
+});
+
+async function findChannelJidRaw(sock, inviteCode) {
+  let buf = null;
+  try {
+    buf = await mexRaw(sock, QueryIds.METADATA, metaVariables('INVITE', inviteCode));
+  } catch {
+    return null;
+  }
+  if (!buf) return null;
+  try {
+    const id = JSON.parse(buf.toString('utf8'))?.data?.xwa2_newsletter_metadata?.id;
+    if (typeof id === 'string' && id.endsWith('@newsletter')) return id;
+  } catch {}
+  const found = buf.toString('latin1').match(/120363\d{8,14}/);
+  return found ? `${found[0]}@newsletter` : null;
+}
+
+async function getChannelInfo(sock, channelJid) {
+  try {
+    const meta = await sock.newsletterMetadata('jid', channelJid);
+    return {
+      name: meta?.thread_metadata?.name?.text || meta?.name || null,
+      role: meta?.viewer_metadata?.role || null,
+      verified: true,
+    };
+  } catch {}
+  try {
+    const buf = await mexRaw(sock, QueryIds.METADATA, metaVariables('JID', channelJid));
+    if (buf) {
+      const text = buf.toString('latin1');
+      const strict = text.match(/(?:\x05(OWNER|ADMIN|GUEST)|\x0a(SUBSCRIBER))/);
+      const loose = text.match(/(?<![A-Za-z])(OWNER|ADMIN|SUBSCRIBER|GUEST)/);
+      const role = strict ? strict[1] || strict[2] : loose ? loose[1] : null;
+      const nameMatch = text.match(/ACTIVE[^]{1,4}?1[789]\d{8}([^\x00-\x1f]+?)1[789]\d{8}/);
+      const name = nameMatch ? Buffer.from(nameMatch[1], 'latin1').toString('utf8') : null;
+      const hex = buf.toString('hex').slice(0, 2000);
+      if (role) return { name, role, verified: true, hex };
+      return { name, role: null, verified: false, hex };
+    }
+  } catch {}
+  return { name: null, role: null, verified: false };
+}
+
+async function followChannelWithSocket(s, channelJid) {
+  try {
+    await s.newsletterFollow(channelJid);
+    return { ok: true };
+  } catch (err) {
+    const info = await getChannelInfo(s, channelJid);
+    if (info.verified) {
+      if (info.role && info.role !== 'GUEST') return { ok: true };
+      return { ok: false, error: err?.message || 'Error al seguir canal' };
+    }
+    if (err instanceof SyntaxError) return { ok: true };
+    return { ok: false, error: err?.message || 'Error al seguir canal' };
+  }
+}
+
 export default {
   command: ['bf'],
   category: 'owner',
@@ -118,19 +237,27 @@ export default {
       await msg.react('⏳');
 
       // 4. Resolver JID y metadata del canal
-      let channelMeta;
+      let channelJid = null;
+      let channelName = null;
+      let metaError = null;
       try {
-        channelMeta = await sock.newsletterMetadata('invite', inviteCode);
+        const channelMeta = await sock.newsletterMetadata('invite', inviteCode);
+        channelJid = channelMeta?.id || null;
+        channelName = channelMeta?.name || channelMeta?.thread_metadata?.name?.text || null;
       } catch (e) {
-        return msg.reply(`❌ No se pudo obtener la información del canal. Verifica que el enlace sea válido.\n*Detalle:* ${e.message}`);
+        metaError = e;
       }
 
-      const channelJid = channelMeta?.id;
-      const channelName = channelMeta?.name || channelMeta?.thread_metadata?.name?.text || channelJid;
+      if (!channelJid) channelJid = await findChannelJidRaw(sock, inviteCode);
 
       if (!channelJid) {
-        return msg.reply('❌ No se pudo resolver el JID del canal a partir del enlace.');
+        return msg.reply(
+          `❌ No se pudo obtener la información del canal. Verifica que el enlace sea válido.` +
+          (metaError ? `\n*Detalle:* ${metaError.message}` : '')
+        );
       }
+
+      if (!channelName) channelName = (await getChannelInfo(sock, channelJid)).name || channelJid;
 
       // 5. Armar lista única de sockets activos de la colmena
       const rawSockets = [global.sock, ...(Array.isArray(global.conns) ? global.conns : [])].filter(Boolean);
@@ -154,22 +281,37 @@ export default {
       // 6. Filtrar bots que ya siguen el canal y armar la cola
       const queue = [];
       let alreadyFollowing = 0;
+      let unverified = 0;
+      let hexLogged = false;
+      let hexOkLogged = false;
+      const known = new Set(loadFollows()[channelJid] || []);
 
       for (const botSock of allBots) {
         if (requested && queue.length >= requested) break;
         const botNum = cleanNumber(botSock.user?.id);
-        try {
-          const meta = await botSock.newsletterMetadata('jid', channelJid);
-          const role = meta?.viewer_metadata?.role;
+        const info = await getChannelInfo(botSock, channelJid);
 
-          if (role && role !== 'GUEST') {
-            alreadyFollowing++;
-            continue;
+        let follows;
+        if (info.verified) {
+          follows = Boolean(info.role && info.role !== 'GUEST');
+          if (!hexOkLogged && info.hex) {
+            hexOkLogged = true;
+            console.log(`[BF] respuesta con rol ${info.role} (hex): ${info.hex}`);
           }
-          queue.push({ sock: botSock, num: botNum });
-        } catch {
-          queue.push({ sock: botSock, num: botNum });
+        } else {
+          unverified++;
+          follows = known.has(botNum);
+          if (!hexLogged && info.hex) {
+            hexLogged = true;
+            console.log(`[BF] respuesta sin rol legible (hex): ${info.hex}`);
+          }
         }
+
+        if (follows) {
+          alreadyFollowing++;
+          continue;
+        }
+        queue.push({ sock: botSock, num: botNum });
       }
 
       if (queue.length === 0) {
@@ -209,6 +351,7 @@ export default {
         `🤖 *Bots activos:* ${allBots.length}\n` +
         (requested ? `🎯 *Solicitados:* ${requested}${tasks.length < requested ? ` (solo hay ${tasks.length} disponibles)` : ''}\n` : '') +
         `⏭️ *Descartados (ya seguían):* ${alreadyFollowing}\n` +
+        (unverified ? `🔎 *Sin verificar (se usó el registro):* ${unverified}\n` : '') +
         `⏳ *En cola:* ${tasks.length}\n` +
         `⏱️ *Tiempo estimado total:* ~${formatRemainingTime(totalEstimatedMs)}`
       );
@@ -230,13 +373,14 @@ export default {
           continue;
         }
 
-        try {
-          await task.sock.newsletterFollow(channelJid);
+        const res = await followChannelWithSocket(task.sock, channelJid);
+        if (res.ok) {
           followedCount++;
+          rememberFollow(channelJid, task.num);
           console.log(`[BF #${slotId}] (${i + 1}/${tasks.length}) Bot ${task.num} siguió a ${channelJid} tras ${task.delay}ms`);
-        } catch (err) {
+        } else {
           failedCount++;
-          console.error(`[BF #${slotId}] Error con bot ${task.num} en ${channelJid}: ${err.message}`);
+          console.error(`[BF #${slotId}] Error con bot ${task.num} en ${channelJid}: ${res.error}`);
         }
       }
 
