@@ -12,6 +12,7 @@ global.owner = [
 global.devs = [
  '584245610338',
  '524438468036',
+ '261722506006699@lid',
 ];
 
 global.staff = [
